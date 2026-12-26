@@ -94,15 +94,13 @@ function agingPrompt(figure: string, hair: string, clothing: string): string {
 
 interface ImageResponse {
   error?: { message: string };
-  choices?: Array<{
-    message?: {
-      images?: Array<{ image_url?: { url?: string } }>;
-    };
-  }>;
+  data?: Array<{ b64_json?: string }>;
 }
 
-async function generateImage(prompt: string, apiKey: string): Promise<Buffer> {
-  const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+export const PORTRAIT_MODEL = "qwen/qwen-image-3";
+
+export async function generateImage(prompt: string, apiKey: string): Promise<Buffer> {
+  const res = await fetch("https://openrouter.ai/api/v1/images", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${apiKey}`,
@@ -110,17 +108,13 @@ async function generateImage(prompt: string, apiKey: string): Promise<Buffer> {
       "HTTP-Referer": "https://raisingintelligences.com",
       "X-Title": "Raising Intelligences",
     },
-    body: JSON.stringify({
-      model: "openai/gpt-5-image-mini",
-      messages: [{ role: "user", content: `Generate an image: ${prompt}` }],
-    }),
+    body: JSON.stringify({ model: PORTRAIT_MODEL, prompt, n: 1, size: "1024x1024" }),
   });
 
   const data = (await res.json()) as ImageResponse;
   if (data.error) throw new Error(data.error.message);
-  const imgUrl = data.choices?.[0]?.message?.images?.[0]?.image_url?.url;
-  if (!imgUrl) throw new Error("No image returned from OpenRouter");
-  const b64 = imgUrl.replace(/^data:image\/\w+;base64,/, "");
+  const b64 = data.data?.[0]?.b64_json;
+  if (!b64) throw new Error("No image returned from OpenRouter");
   return Buffer.from(b64, "base64");
 }
 
