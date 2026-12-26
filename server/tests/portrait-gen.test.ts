@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach } from "vitest";
-import { generateMomentIllustrations } from "../src/portrait-gen.js";
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import { generateImage, generateMomentIllustrations } from "../src/portrait-gen.js";
 
 describe("generateMomentIllustrations", () => {
   beforeEach(() => {
@@ -27,5 +27,22 @@ describe("generateMomentIllustrations", () => {
     ]);
     expect(results).toHaveLength(1);
     expect(results[0].imagePath).toBeNull();
+  });
+});
+
+describe("generateImage", () => {
+  it("asks the images endpoint for qwen-image and decodes the reply", async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ data: [{ b64_json: Buffer.from("png").toString("base64") }] })),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      expect((await generateImage("a desk", "k")).toString()).toBe("png");
+      const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+      expect(url).toBe("https://openrouter.ai/api/v1/images");
+      expect(JSON.parse(init.body as string).model).toBe("qwen/qwen-image-3");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
