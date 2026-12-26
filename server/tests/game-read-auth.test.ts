@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi, beforeAll, afterAll } from "vitest";
 import type { AddressInfo } from "net";
 import { buildServer, type BuiltServer } from "../src/app.js";
 import { MockLLMClient } from "../src/llm/mock.js";
@@ -154,6 +154,13 @@ describe("game reads need the reader's credential (F1)", () => {
   });
 
   describe("a game made before secrets existed (legacy, seatless)", () => {
+    // The real window closed on 2026-12-24; pin it open so these keep testing the claim path.
+    const savedUntil = process.env.RI_LEGACY_CLAIM_UNTIL;
+    beforeAll(() => { process.env.RI_LEGACY_CLAIM_UNTIL = "2999-01-01T00:00:00Z"; });
+    afterAll(() => {
+      if (savedUntil === undefined) delete process.env.RI_LEGACY_CLAIM_UNTIL; else process.env.RI_LEGACY_CLAIM_UNTIL = savedUntil;
+    });
+
     // A legacy game has no credential anywhere: nothing the creator holds
     // (only the game id, in localStorage) can be verified. A claim therefore
     // mints a READ-ONLY credential: never an owner secret.
