@@ -16,7 +16,7 @@ export function Credits({ variant = "page", style }: Props) {
       <p className="credits-line">
         brought to you by{" "}
         <a href={STUDIO_URL} target="_blank" rel="noopener noreferrer">
-          Multiverse Studios
+          Folkfork Studios
         </a>{" "}
         and in collaboration with{" "}
         <a href={COLLABORATOR_URL} target="_blank" rel="noopener noreferrer">
