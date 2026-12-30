@@ -9,6 +9,7 @@ import { buildMomentsWithImages } from "../game/album-generator.js";
 import { withGameLock } from "../lib/game-lock.js";
 import { initSSE, sseChunk, sseDone, sseError } from "../lib/sse.js";
 import { resolveGame } from "../lib/resolve-game.js";
+import type { KidAccounts } from "../kids/service.js";
 import { requireGameWriter, type MatrixVerifier, type SeatOf } from "../security/game-read-access.js";
 
 interface EndgameRouteOptions {
@@ -22,6 +23,8 @@ interface EndgameRouteOptions {
   seatOf?: SeatOf;
   /** Matrix OpenID verifier (app.ts). Default: nobody verifies. */
   verifyMatrix?: MatrixVerifier;
+  /** Kid accounts (app.ts). Absent: no check. */
+  kids?: KidAccounts;
 }
 
 /**
@@ -41,6 +44,7 @@ export function createEndgameRoutes(
     requirePaid = passThrough,
     seatOf = async () => ({ seated: false, slot: null }),
     verifyMatrix = async () => null,
+    kids,
   } = options;
   const router = Router();
 
@@ -48,7 +52,7 @@ export function createEndgameRoutes(
   const resolve = (id: string) => resolveGame(id, games, repo);
   // Generating an epilogue or report card costs LLM calls and overwrites what
   // the game had: only the game's own players (same credentials as GET /state).
-  const writer = requireGameWriter({ repo, seatOf, verifyMatrix, resolveGame: resolve });
+  const writer = requireGameWriter({ repo, seatOf, verifyMatrix, resolveGame: resolve, kids });
 
   router.post("/game/:id/epilogue", writer, requirePaid, ...(llmRateLimit ? [llmRateLimit] : []), async (req: Request, res: Response) => {
     if (!(await resolve(req.params.id as string))) {

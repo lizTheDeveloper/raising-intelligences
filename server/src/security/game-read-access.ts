@@ -3,6 +3,7 @@ import type { GameRepository } from "../db/repository.js";
 import type { GameState, Sender } from "../types.js";
 import { PARENT_MESSAGE_CAP } from "../game/state-machine.js";
 import { GAME_SECRET_HEADER, verifyGameSecret } from "./game-secret.js";
+import { KID_ACCOUNT_HEADER, NEED_TEXT, SOLO_SEAT, seatKey, type KidAccounts, type KidNeed } from "../kids/service.js";
 
 /**
  * Who may read a game's content, and what each reader sees (privacy review F1).
@@ -103,6 +104,18 @@ export async function gameReaderOf(
   return null;
 }
 
+/** What this reader still needs before they play on (kid accounts), or null. */
+export async function kidNeedOf(req: Request, gameId: string, reader: GameReader, kids: KidAccounts | undefined): Promise<KidNeed | null> {
+  if (!kids?.active()) return null;
+  return kids.need(gameId, kidSeatOf(req, reader), req.header(KID_ACCOUNT_HEADER));
+}
+
+/** The kid-account seat of a REST caller: their own token's, or the solo player's. */
+export function kidSeatOf(req: Request, reader: GameReader): string {
+  const token = req.header(PLAYER_TOKEN_HEADER) ?? (req.body as { playerToken?: unknown } | undefined)?.playerToken;
+  return reader.kind === "seat" && typeof token === "string" ? seatKey(token) : SOLO_SEAT;
+}
+
 /**
  * Gate for every REST route that generates for a game or changes it: the
  * caller needs the same credential that reads it (a seat token, the solo
@@ -115,12 +128,17 @@ export function requireGameWriter(deps: {
   seatOf: SeatOf;
   verifyMatrix: MatrixVerifier;
   resolveGame: (id: string) => Promise<GameState | null | undefined>;
+  /** Kid accounts: a player under 18 also needs a parent's yes, checked on every write. */
+  kids?: KidAccounts;
 }): RequestHandler {
   return (req: Request, res: Response, next: NextFunction) => {
     (async () => {
       const state = await deps.resolveGame(String(req.params.id));
       if (!state) return next();
-      if (!(await gameReaderOf(req, state, deps, "write"))) return void res.status(403).json({ error: "Forbidden" });
+      const reader = await gameReaderOf(req, state, deps, "write");
+      if (!reader) return void res.status(403).json({ error: "Forbidden" });
+      const need = await kidNeedOf(req, state.id, reader, deps.kids);
+      if (need) return void res.status(403).json({ error: NEED_TEXT[need], need });
       next();
     })().catch(next);
   };

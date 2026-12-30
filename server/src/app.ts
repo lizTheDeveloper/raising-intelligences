@@ -27,6 +27,9 @@ import { HostPortal, createDeckRoute, createHostPortalRoutes, createHostPortalAd
 import { ShareService } from "./hosts/share.js";
 import { AccountService, createAccountRoutes } from "./hosts/account.js";
 import { LearningService } from "./hosts/learning.js";
+import { KidAccounts } from "./kids/service.js";
+import { parentMailerFromEnv } from "./kids/mail.js";
+import { createKidAccountRoutes } from "./routes/kid-account.js";
 import { UnlinkService, createHostToolsReviewRoutes } from "./hosts/unlink.js";
 import { readStrangerConfig } from "./stranger/config.js";
 import { verifyOpenIdToken } from "./stranger/matrix-identity.js";
@@ -90,6 +93,8 @@ export interface BuildServerOptions {
    * RI_STRANGER_MODE=meetup). Tests inject their own, or null for none.
    */
   hostTools?: HostTools | null;
+  /** Kid accounts (off unless RI_KID_ACCOUNTS=on). Tests inject one with a fake mailer. */
+  kids?: KidAccounts;
 }
 
 /**
@@ -111,6 +116,7 @@ export interface BuiltServer {
   stranger: StrangerService;
   hostTools: HostTools | null;
   share: ShareService | null;
+  kids: KidAccounts;
   close: () => Promise<void>;
 }
 
@@ -146,6 +152,8 @@ export function buildServer(options: BuildServerOptions): BuiltServer {
   }
   const verifyMatrix: MatrixVerifier = options.verifyMatrix
     ?? cachedMatrixVerifier(devMatrixVerifier((t) => verifyOpenIdToken(t, readStrangerConfig().matrixUserinfoUrl), readDevHarness()));
+
+  const kids = options.kids ?? new KidAccounts(repo.kids, repo, parentMailerFromEnv());
 
   const app = express();
   app.set("trust proxy", 1);
@@ -253,6 +261,11 @@ export function buildServer(options: BuildServerOptions): BuiltServer {
   // Campus answers each mg:ready with one pass; a student needs a handful a minute at most.
   const campusPassLimit = rateLimit({ windowMs: 60_000, max: 20, standardHeaders: true, legacyHeaders: false });
 
+  // Each ask can put a mail in someone's inbox: few per IP, and three a day per address (kids/service.ts).
+  const kidAskLimit = rateLimit({ windowMs: 10 * 60_000, max: 6, standardHeaders: true, legacyHeaders: false });
+  // A kid's browser checks for its parent's answer every five seconds.
+  const kidReadLimit = rateLimit({ windowMs: 60_000, max: 60, standardHeaders: true, legacyHeaders: false });
+
   // Single shared lock map — prevents cross-module races between game.ts,
   // endgame.ts, and socket handlers operating on the same game concurrently.
   const gameLocks = new Map<string, Promise<void>>();
@@ -316,8 +329,9 @@ export function buildServer(options: BuildServerOptions): BuiltServer {
       next(err);
     }
   });
-  app.use("/api", createGameRoutes(conversationEngine, endgameEngine, games, repo, { llmRateLimit, gameCreateLimit, gameLocks, llm, hasSeat: (id) => (sessions.get(id)?.players.length ?? 0) > 0, partnerGate, seatOf, requirePaid, verifyMatrix }));
-  app.use("/api", createEndgameRoutes(endgameEngine, games, repo, { llmRateLimit, gameLocks, requirePaid, seatOf, verifyMatrix }));
+  app.use("/api", createGameRoutes(conversationEngine, endgameEngine, games, repo, { llmRateLimit, gameCreateLimit, gameLocks, llm, hasSeat: (id) => (sessions.get(id)?.players.length ?? 0) > 0, partnerGate, seatOf, requirePaid, verifyMatrix, kids }));
+  app.use("/api", createKidAccountRoutes(kids, { ask: kidAskLimit, read: kidReadLimit }));
+  app.use("/api", createEndgameRoutes(endgameEngine, games, repo, { llmRateLimit, gameLocks, requirePaid, seatOf, verifyMatrix, kids }));
   app.use("/api", createResearchRoutes(games, repo, { gameLocks, llm, followupLimit, answerLimit, hasSeat: (id) => (sessions.get(id)?.players.length ?? 0) > 0 }));
   app.use("/api", createCampusRoutes(repo, { limit: campusPassLimit }));
   // Host tools unlink (spec §6): set below when host tools are on and active.
@@ -444,7 +458,7 @@ export function buildServer(options: BuildServerOptions): BuiltServer {
     repo,
     llm,
     gameLocks,
-    payments, stranger, hostTools, share, learning,
+    payments, stranger, hostTools, share, learning, kids,
   });
 
   let evictionTimer: NodeJS.Timeout | undefined;
@@ -480,6 +494,7 @@ export function buildServer(options: BuildServerOptions): BuiltServer {
     stranger,
     hostTools,
     share,
+    kids,
     close,
   };
 }

@@ -1,4 +1,5 @@
 import { getGameSecret } from "./hooks/gameSecret";
+import { kidHeaders } from "./kidAccount";
 import { loadResume, type ResumeData, type SavedKid } from "./localStore";
 
 /**
@@ -55,10 +56,11 @@ const defaultDeps = (): GameReadDeps => ({ getSecret: getGameSecret, loadResume,
  */
 export async function gameReadHeaders(gameId: string, deps: GameReadDeps = defaultDeps()): Promise<Record<string, string>> {
   const secret = deps.getSecret(gameId);
-  if (secret) return { "x-game-secret": secret };
+  // A player under 18 also carries their kid account, if this device has one.
+  if (secret) return { "x-game-secret": secret, ...kidHeaders() };
   const resume = deps.loadResume();
-  if (resume?.gameId === gameId && resume.playerToken) return { "x-player-token": resume.playerToken };
-  return matrixAuthHeaders(deps.matrix);
+  if (resume?.gameId === gameId && resume.playerToken) return { "x-player-token": resume.playerToken, ...kidHeaders() };
+  return { ...(await matrixAuthHeaders(deps.matrix)), ...kidHeaders() };
 }
 
 /** Kids to sync, each with whatever proof of access this device holds for it. */

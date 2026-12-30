@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef, useEffect } from "react";
 import { saveGameSecret, saveResearchHint, getGameSecret } from "./gameSecret";
 import { gameReadHeaders, kidsWithProof, matrixAuthHeaders } from "../gameAuth";
+import { kidHeaders, needFrom, type KidNeed, type PlayerAge } from "../kidAccount";
 import { sendRepair, type RepairResult } from "../repairClient";
 import { readMemorySummary } from "../memorySummary";
 import { track, mark, secondsSince, bucketSeconds, bucketHours } from "../analytics";
@@ -136,6 +137,14 @@ export function useGame() {
   const [epilogue, setEpilogue] = useState("");
   const [reportCard, setReportCard] = useState("");
   const [error, setError] = useState<string | null>(null);
+  /** Kid accounts: what this player still has to do before the game goes on. */
+  const [kidNeed, setKidNeed] = useState<KidNeed | null>(null);
+  /** Every write on a game goes through here: a refusal that names a `need` opens that screen instead of an error. */
+  const gameFetch = useCallback(async (input: string, init?: RequestInit): Promise<Response> => {
+    const res = await fetch(input, init);
+    if (res.status === 403) setKidNeed(needFrom(403, await res.clone().json().catch(() => null)));
+    return res;
+  }, []);
   /**
    * The child's first-person memory of the scene just played, for the debrief.
    * "" means nothing to show. It is set only on the way into the debrief and
@@ -214,6 +223,7 @@ export function useGame() {
       }
       if (!res.ok) return false;
       const data = await res.json();
+      setKidNeed(needFrom(403, data));
       setGameId(data.id);
       setChildName(data.childName);
       setChildGender(data.childGender ?? "nonbinary");
@@ -259,14 +269,14 @@ export function useGame() {
   );
 
   const createGame = useCallback(
-    async (name: string, relationshipType = "solo parent", birthYear?: number) => {
-      const res = await fetch(`${API}/game`, {
+    async (name: string, relationshipType = "solo parent", age?: PlayerAge) => {
+      const res = await gameFetch(`${API}/game`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...kidHeaders() },
         // birthYear goes in this request only: it is never saved locally and
         // never put in a track() event.
         // campusIdentity only inside a campus web cabinet (undefined → omitted).
-        body: JSON.stringify({ childName: name, relationshipType, birthYear, campusIdentity: campusIdentity() }),
+        body: JSON.stringify({ childName: name, relationshipType, ...age, campusIdentity: campusIdentity() }),
       });
       if (!res.ok) {
         const body = await res.text().catch(() => "");
@@ -324,7 +334,7 @@ export function useGame() {
     setStreamingDocText("");
     setError(null);
     try {
-      const res = await fetch(`${API}/game/${gid}/epilogue`, { method: "POST", headers: await gameReadHeaders(gid) });
+      const res = await gameFetch(`${API}/game/${gid}/epilogue`, { method: "POST", headers: await gameReadHeaders(gid) });
       if (!res.ok || !res.body) {
         const body = await res.text().catch(() => "");
         setTrackedError(`Failed to generate epilogue: ${res.status}${body ? ` — ${body}` : ""}`, "epilogue");
@@ -366,7 +376,7 @@ export function useGame() {
     const gid = id ?? gameId;
     if (!gid) return;
     setError(null);
-    const res = await fetch(`${API}/game/${gid}/next-event`, {
+    const res = await gameFetch(`${API}/game/${gid}/next-event`, {
       method: "POST",
       headers: await gameReadHeaders(gid),
     });
@@ -448,7 +458,7 @@ export function useGame() {
 
       let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
       try {
-        const res = await fetch(`${API}/game/${gameId}/message`, {
+        const res = await gameFetch(`${API}/game/${gameId}/message`, {
           method: "POST",
           headers: { "Content-Type": "application/json", ...campusIdentityHeaders(), ...(await gameReadHeaders(gameId)) },
           body: JSON.stringify({ sender: "parent1", content }),
@@ -558,7 +568,7 @@ export function useGame() {
     setStreamingDocText("");
     setError(null);
     try {
-      const res = await fetch(`${API}/game/${gameId}/end-chat`, { method: "POST", headers: await gameReadHeaders(gameId) });
+      const res = await gameFetch(`${API}/game/${gameId}/end-chat`, { method: "POST", headers: await gameReadHeaders(gameId) });
       if (!res.ok || !res.body) {
         const body = await res.text().catch(() => "");
         setTrackedError(`Failed to end chat: ${res.status}${body ? ` — ${body}` : ""}`, "end_chat");
@@ -611,7 +621,7 @@ export function useGame() {
 
   const endDebrief = useCallback(async () => {
     if (!gameId) return null;
-    const res = await fetch(`${API}/game/${gameId}/end-debrief`, {
+    const res = await gameFetch(`${API}/game/${gameId}/end-debrief`, {
       method: "POST",
       headers: await gameReadHeaders(gameId),
     });
@@ -647,7 +657,7 @@ export function useGame() {
       campusIdentity: campusIdentity(),
       message,
       base: import.meta.env.BASE_URL,
-      fetchFn: (input, init) => fetch(input, init),
+      fetchFn: (input, init) => gameFetch(input as string, init),
     });
     if (result === "ended") {
       // Same outcome as a moderation block on /message.
@@ -664,7 +674,7 @@ export function useGame() {
   const endConsult = useCallback(async () => {
     if (!gameId) return;
     setError(null);
-    const res = await fetch(`${API}/game/${gameId}/end-consult`, { method: "POST", headers: await gameReadHeaders(gameId) });
+    const res = await gameFetch(`${API}/game/${gameId}/end-consult`, { method: "POST", headers: await gameReadHeaders(gameId) });
     if (!res.ok) {
       const body = await res.text().catch(() => "");
       setTrackedError(`Failed to end consult: ${res.status}${body ? ` — ${body}` : ""}`, "end_consult");
@@ -702,7 +712,7 @@ export function useGame() {
 
       let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
       try {
-        const res = await fetch(`${API}/game/${gameId}/therapy-message`, {
+        const res = await gameFetch(`${API}/game/${gameId}/therapy-message`, {
           method: "POST",
           headers: { "Content-Type": "application/json", ...campusIdentityHeaders(), ...(await gameReadHeaders(gameId)) },
           body: JSON.stringify({ content }),
@@ -774,7 +784,7 @@ export function useGame() {
   const endTherapy = useCallback(async () => {
     if (!gameId) return;
     setError(null);
-    const res = await fetch(`${API}/game/${gameId}/end-therapy`, { method: "POST", headers: await gameReadHeaders(gameId) });
+    const res = await gameFetch(`${API}/game/${gameId}/end-therapy`, { method: "POST", headers: await gameReadHeaders(gameId) });
     if (!res.ok) {
       const body = await res.text().catch(() => "");
       setTrackedError(`Failed to end therapy: ${res.status}${body ? ` — ${body}` : ""}`, "end_therapy");
@@ -804,7 +814,7 @@ export function useGame() {
   const endCps = useCallback(async () => {
     if (!gameId) return null;
     setError(null);
-    const res = await fetch(`${API}/game/${gameId}/end-cps`, { method: "POST", headers: await gameReadHeaders(gameId) });
+    const res = await gameFetch(`${API}/game/${gameId}/end-cps`, { method: "POST", headers: await gameReadHeaders(gameId) });
     if (!res.ok) {
       const body = await res.text().catch(() => "");
       setTrackedError(`Failed to end CPS review: ${res.status}${body ? ` — ${body}` : ""}`, "end_cps");
@@ -852,7 +862,7 @@ export function useGame() {
     setError(null);
     try {
       const qp = userId ? `?userId=${encodeURIComponent(userId)}` : "";
-      const res = await fetch(`${API}/game/${gameId}/report-card${qp}`, {
+      const res = await gameFetch(`${API}/game/${gameId}/report-card${qp}`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(await gameReadHeaders(gameId)) },
         body: JSON.stringify({ epilogue }),
@@ -885,7 +895,26 @@ export function useGame() {
     }
   }, [gameId, epilogue, currentEvent]);
 
+  /** Kid accounts: this game's player says how old they are (a game from before it was asked). */
+  const answerAge = useCallback(async (age: PlayerAge) => {
+    if (!gameId) return;
+    const res = await fetch(`${API}/game/${gameId}/age`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(await gameReadHeaders(gameId)) },
+      body: JSON.stringify(age),
+    });
+    if (res.ok) setKidNeed(needFrom(403, await res.json()));
+  }, [gameId]);
+  /** …or their parent said yes: pick the story up where the server has it. */
+  const continueAfterNeed = useCallback(async () => {
+    setError(null);
+    if (gameId) await loadGame(gameId);
+  }, [gameId, loadGame]);
+
   return {
+    kidNeed,
+    answerAge,
+    continueAfterNeed,
     gameId,
     phase,
     childName,

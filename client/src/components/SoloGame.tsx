@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { parseBirthYear } from "../birthYear";
+import { AgeFields, finishedAge, type AgeInput } from "./AgeFields";
+import { KidAccountStep, KidNeedScreen } from "./KidAccountStep";
+import { ageBand, fetchKidState, settleAge, type PlayerAge } from "../kidAccount";
 import { PRIVACY_URL } from "../links";
 import { track, mark, secondsSince, bucketSeconds } from "../analytics";
 import {
@@ -67,10 +69,18 @@ export function SoloGame() {
     memorySummary,
     generateEpilogue,
     generateReportCard,
+    kidNeed,
+    answerAge,
+    continueAfterNeed,
   } = useGame();
 
   const [nameInput, setNameInput] = useState("");
-  const [birthYearInput, setBirthYearInput] = useState("");
+  const [ageInput, setAgeInput] = useState<AgeInput>({ year: "" });
+  // Kid accounts: null until the server says whether they're on.
+  const [kidsOn, setKidsOn] = useState<boolean | null>(null);
+  useEffect(() => { void fetchKidState().then((s) => setKidsOn(s.on)); }, []);
+  /** An under-18's answers, held while their parent is asked. */
+  const [askingParent, setAskingParent] = useState<PlayerAge | null>(null);
   const [loadingEvent, setLoadingEvent] = useState(false);
   // The last scene the player saw. endDebrief clears currentEvent before the
   // next-scene wait begins, but the server's event number stays at this scene
@@ -199,11 +209,17 @@ export function SoloGame() {
   }, [syncOnLogin]);
 
   // Deliberately not persisted and not passed to track().
-  const birthYear = parseBirthYear(birthYearInput);
-  const birthYearInvalid = birthYearInput !== "" && birthYear === null;
+  // With kid accounts off, a year is enough: the server reads it as it always has.
+  const age = kidsOn ? finishedAge(ageInput) : finishedAge({ hadBirthday: false, ...ageInput });
 
-  const handleStart = async () => {
-    if (!nameInput.trim() || birthYear === null) return;
+  const handleStart = async (ready?: PlayerAge) => {
+    if (!nameInput.trim() || !(ready ?? age)) return;
+    const player = ready ?? (kidsOn ? settleAge(age!) : { birthYear: age!.birthYear });
+    if (kidsOn && !ready && ageBand(player) === "kid") {
+      setAskingParent(player);
+      return;
+    }
+    setAskingParent(null);
     // Emitted BEFORE the POST, deliberately: it is the numerator for the
     // mode_selected → game_started loss, and a create that fails server-side
     // must still count as an attempt. Without it, "abandoned the form" and
@@ -216,7 +232,7 @@ export function SoloGame() {
       ...(setupSeconds !== null ? { secondsOnSetup: bucketSeconds(setupSeconds) } : {}),
     });
     setShowGuardian(true);
-    const id = await createGame(nameInput.trim(), undefined, birthYear);
+    const id = await createGame(nameInput.trim(), undefined, player);
     if (!id) {
       setShowGuardian(false);
       return;
@@ -331,6 +347,28 @@ export function SoloGame() {
     );
   }
 
+  if (kidNeed && gameId) {
+    return (
+      <div className="app">
+        <KidNeedScreen
+          need={kidNeed}
+          partner={false}
+          onAge={(a) => void answerAge(a)}
+          onReady={() => void continueAfterNeed()}
+          onBack={() => window.location.assign(import.meta.env.BASE_URL)}
+        />
+      </div>
+    );
+  }
+
+  if (askingParent) {
+    return (
+      <div className="app">
+        <KidAccountStep partner={false} onReady={() => void handleStart(askingParent)} onBack={() => setAskingParent(null)} />
+      </div>
+    );
+  }
+
   if (phase === "start") {
     const savedKids = cloudKids.length > 0 ? cloudKids : getSavedKids();
     const handleResume = (kid: { gameId: string; childName: string }) => {
@@ -372,36 +410,12 @@ export function SoloGame() {
               autoFocus
               className="name-input"
             />
-            <label className="birth-year-label dim" htmlFor="birth-year">
-              the year you were born
-            </label>
-            <input
-              id="birth-year"
-              type="text"
-              inputMode="numeric"
-              autoComplete="off"
-              maxLength={4}
-              value={birthYearInput}
-              onChange={(e) => setBirthYearInput(e.target.value.replace(/\D/g, ""))}
-              className="name-input birth-year-input"
-              data-testid="birth-year"
-              aria-describedby="birth-year-hint"
-              aria-invalid={birthYearInvalid}
-            />
-            {/* COPY: pending Liz review */}
-            <p
-              id="birth-year-hint"
-              className={`birth-year-hint${birthYearInvalid ? " birth-year-hint-error" : ""}`}
-              data-testid="birth-year-hint"
-              role={birthYearInvalid ? "alert" : undefined}
-            >
-              {birthYearInvalid ? "enter a 4-digit year from 1900 to this year" : "4 digits, e.g. 1990"}
-            </p>
+            <AgeFields value={ageInput} onChange={setAgeInput} askBirthday={!!kidsOn} />
             <button
               type="submit"
               className="btn"
               data-testid="btn-begin"
-              disabled={!nameInput.trim() || birthYear === null}
+              disabled={!nameInput.trim() || kidsOn === null || !age}
             >
               begin
             </button>

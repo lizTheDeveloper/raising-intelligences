@@ -50,7 +50,8 @@ import { cleanRepairMessage } from "../research/repair.js";
 import { forgetSceneSummary } from "../research/moment-label.js";
 import { requireAdmin } from "./admin.js";
 import { isSeatedGame } from "../research/seats.js";
-import { gameReaderOf, legacyClaimOpen, requireGameWriter, stateForReader, type MatrixVerifier } from "../security/game-read-access.js";
+import { KID_ACCOUNT_HEADER, NEED_TEXT, SOLO_SEAT, type KidAccounts } from "../kids/service.js";
+import { gameReaderOf, kidNeedOf, kidSeatOf, legacyClaimOpen, requireGameWriter, stateForReader, type MatrixVerifier } from "../security/game-read-access.js";
 
 const VALID_SENDERS: Sender[] = ["parent1", "parent2"];
 const MAX_CHILD_NAME_LENGTH = 50;
@@ -87,6 +88,8 @@ interface GameRouteOptions {
   seatOf?: (gameId: string, token: unknown) => Promise<{ seated: boolean; slot: string | null }>;
   /** Verifies a Matrix OpenID token (x-matrix-openid): the owner reading from another device. */
   verifyMatrix?: MatrixVerifier;
+  /** Kid accounts (kids/service.ts). Absent, or off: no check. */
+  kids?: KidAccounts;
 }
 
 export function createGameRoutes(
@@ -96,7 +99,7 @@ export function createGameRoutes(
   repo: GameRepository,
   options: GameRouteOptions = {}
 ): Router {
-  const { llmRateLimit, gameCreateLimit, gameLocks = new Map<string, Promise<void>>(), llm, hasSeat = () => false, partnerGate = async () => false, seatOf = async () => ({ seated: false, slot: null }), requirePaid = passThrough, verifyMatrix = async () => null } = options;
+  const { llmRateLimit, gameCreateLimit, gameLocks = new Map<string, Promise<void>>(), llm, hasSeat = () => false, partnerGate = async () => false, seatOf = async () => ({ seated: false, slot: null }), requirePaid = passThrough, verifyMatrix = async () => null, kids } = options;
   const router = Router();
 
   // Prefetched event promises — kicked off at game creation (event 1) and after
@@ -108,13 +111,15 @@ export function createGameRoutes(
   // Every route below that generates for a game or changes it needs the
   // caller's own credential (a game id alone is not one). Before the payment
   // gate, so a stranger learns nothing about a game's payment either.
-  const writer = requireGameWriter({ repo, seatOf, verifyMatrix, resolveGame });
+  const writer = requireGameWriter({ repo, seatOf, verifyMatrix, resolveGame, kids });
 
   router.post("/game", ...(gameCreateLimit ? [gameCreateLimit] : []), async (req: Request, res: Response) => {
-    const { childName, relationshipType, birthYear, campusIdentity } = req.body as {
+    const { childName, relationshipType, birthYear, hadBirthday, campusIdentity } = req.body as {
       childName: string;
       relationshipType?: string;
       birthYear?: unknown;
+      /** Asked only of someone who turns 18 this year (kid accounts). */
+      hadBirthday?: unknown;
       /** Web cabinets: the identity token from POST /api/campus-pass. Optional. */
       campusIdentity?: unknown;
     };
@@ -133,7 +138,7 @@ export function createGameRoutes(
     // Optional (legacy clients omit it). The flag is always stored; the year
     // only for an adult while research is enabled (data minimisation). Under-18
     // players never have a year stored.
-    const age = birthYear === undefined ? null : classifyBirthYear(birthYear);
+    const age = birthYear === undefined ? null : classifyBirthYear(birthYear, new Date(), hadBirthday === true);
     if (age && !age.ok) {
       res.status(400).json({ error: age.error });
       return;
@@ -146,9 +151,19 @@ export function createGameRoutes(
       res.status(403).json({ error: "Forbidden" });
       return;
     }
+    // Kid accounts: an age is required, and under 18 a parent's yes with it.
+    // Refused here, before anything about the game exists.
+    const admitted = kids?.active()
+      ? await kids.admit({ isAdult: age?.ok ? age.isAdult : null, secret: req.get(KID_ACCOUNT_HEADER), partner: false })
+      : null;
+    if (admitted?.need) {
+      res.status(403).json({ error: NEED_TEXT[admitted.need], need: admitted.need });
+      return;
+    }
     const state = createGame(childName, relationshipType);
     games.set(state.id, state);
     await repo.saveGame(state);
+    if (kids && admitted?.need === null && age?.ok) await kids.fileSeat(state.id, SOLO_SEAT, age.isAdult, admitted.accountId);
     // Never blocks play: if the campus id can't be stored, the game goes on
     // without it (it then has no verified id, exactly like an anonymous one).
     let gameCampusSub: string | null = null;
@@ -231,6 +246,9 @@ export function createGameRoutes(
     });
   }
 
+  // A parent who takes their yes back can erase their kid's games with it.
+  if (kids) kids.deleteGame = deleteGameCompletely;
+
   router.delete("/game/:id", requireGameSecret(repo), async (req: Request, res: Response) => {
     await deleteGameCompletely(req.params.id as string);
     res.status(204).end();
@@ -301,7 +319,34 @@ export function createGameRoutes(
       res.status(403).json({ error: "Forbidden" });
       return;
     }
-    res.json(stateForReader(state, reader));
+    // `need`: what a player still has to do before they play on (kid accounts).
+    const need = await kidNeedOf(req, state.id, reader, kids);
+    res.json({ ...stateForReader(state, reader), ...(need ? { need } : {}) });
+  });
+
+  // Kid accounts: a game from before them asks its player's age, once. An
+  // answer already on record is never changed here.
+  router.post("/game/:id/age", async (req: Request, res: Response) => {
+    const state = kids?.active() ? await resolveGame(req.params.id as string) : null;
+    if (!kids || !state) {
+      res.status(404).json({ error: "Game not found" });
+      return;
+    }
+    const reader = await gameReaderOf(req, state, { repo, seatOf, verifyMatrix }, "write");
+    if (!reader) {
+      res.status(403).json({ error: "Forbidden" });
+      return;
+    }
+    if ((await kidNeedOf(req, state.id, reader, kids)) === "age") {
+      const b = req.body as { birthYear?: unknown; hadBirthday?: unknown } | undefined;
+      const isAdult = kids.classify(b?.birthYear, b?.hadBirthday);
+      if (isAdult === null) {
+        res.status(400).json({ error: "birthYear must be a year" });
+        return;
+      }
+      await kids.fileSeat(state.id, kidSeatOf(req, reader), isAdult, null);
+    }
+    res.json({ need: await kidNeedOf(req, state.id, reader, kids) });
   });
 
   // A seatless game made before per-game secrets existed (before 2.2.0) has no
