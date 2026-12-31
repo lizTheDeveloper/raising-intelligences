@@ -3,7 +3,7 @@ import { io as connect, type Socket } from "socket.io-client";
 import type { AddressInfo } from "node:net";
 import { buildServer, type BuiltServer } from "../src/app.js";
 import { InMemoryGameRepository } from "../src/db/repository.js";
-import { MockLLMClient } from "../src/llm/mock.js";
+import { devMockLlm } from "../src/dev/harness.js";
 import { IDLE_MS, KidAccounts, PENDING_MS, SOLO_SEAT, seatKey } from "../src/kids/service.js";
 import { parentMail, PlunkParentMailer, type ParentMail, type ParentMailer } from "../src/kids/mail.js";
 import { classifyBirthYear } from "../src/research/age.js";
@@ -36,7 +36,7 @@ async function start() {
   mailer = new FakeMailer();
   clock = Date.now();
   kids = new KidAccounts(repo.kids, repo, mailer, () => clock);
-  server = buildServer({ llm: new MockLLMClient(), repo, enableEviction: false, allowedOrigin: "*", socketPath: "/socket.io", serveStatic: false, kids });
+  server = buildServer({ llm: devMockLlm(), repo, enableEviction: false, allowedOrigin: "*", socketPath: "/socket.io", serveStatic: false, kids });
   await new Promise<void>((r) => server.httpServer.listen(0, "127.0.0.1", () => r()));
   base = `http://127.0.0.1:${(server.httpServer.address() as AddressInfo).port}`;
 }

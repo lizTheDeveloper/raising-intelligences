@@ -1,14 +1,15 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
+import { InMemoryGameRepository } from "../src/db/repository.js";
 import { InMemoryKidStore, PgKidStore, type KidStore } from "../src/kids/store.js";
 
 /** The same promises from both stores. Postgres runs only with DATABASE_URL set. */
 const DAY = 24 * 60 * 60 * 1000;
 
-function contract(name: string, make: () => Promise<{ store: KidStore; game: () => Promise<string> }>) {
+function contract(name: string, make: () => Promise<{ store: KidStore; game: () => Promise<string>; erase: (gameId: string) => Promise<void> }>) {
   describe(name, () => {
-    let store: KidStore, game: () => Promise<string>;
-    beforeAll(async () => ({ store, game } = await make()));
+    let store: KidStore, game: () => Promise<string>, erase: (gameId: string) => Promise<void>;
+    beforeAll(async () => ({ store, game, erase } = await make()));
     const account = async (at = Date.now()) => {
       const id = randomUUID();
       await store.create({ id, secretHash: `s-${id}`, linkHash: `l-${id}`, parentEmail: `${id}@example.com`, at });
@@ -32,6 +33,13 @@ function contract(name: string, make: () => Promise<{ store: KidStore; game: () 
       await store.remove(id);
       expect(await store.byId(id)).toBeNull();
       expect(await store.getSeat(g, "solo")).toEqual({ isAdult: false, accountId: null });
+    });
+
+    it("erasing a game erases what its players said about their age", async () => {
+      const g = await game();
+      await store.saveSeat(g, "solo", { isAdult: false, accountId: null });
+      await erase(g);
+      expect(await store.getSeat(g, "solo")).toBeNull();
     });
 
     it("counts mails per day and honours a block", async () => {
@@ -58,7 +66,10 @@ function contract(name: string, make: () => Promise<{ store: KidStore; game: () 
   });
 }
 
-contract("InMemoryKidStore", async () => ({ store: new InMemoryKidStore(), game: async () => randomUUID() }));
+contract("InMemoryKidStore", async () => {
+  const repo = new InMemoryGameRepository();
+  return { store: repo.kids as InMemoryKidStore, game: async () => randomUUID(), erase: (g) => repo.deleteGameData(g) };
+});
 
 if (process.env.DATABASE_URL) {
   contract("PgKidStore", async () => {
@@ -68,7 +79,7 @@ if (process.env.DATABASE_URL) {
     const { PgGameRepository } = await import("../src/db/repository.js");
     const { createGame } = await import("../src/game/state-machine.js");
     const repo = new PgGameRepository();
-    return { store: new PgKidStore(pool), game: async () => { const g = createGame("Robin", "solo parent"); await repo.saveGame(g); return g.id; } };
+    return { store: new PgKidStore(pool), game: async () => { const g = createGame("Robin", "solo parent"); await repo.saveGame(g); return g.id; }, erase: (g) => repo.deleteGameData(g) };
   });
   afterAll(async () => { await (await import("../src/db/pool.js")).pool.end(); });
 }
