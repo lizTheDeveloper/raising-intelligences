@@ -87,7 +87,7 @@ export function KidAccountStep({ partner, onReady, onBack }: { partner: boolean;
         {note && <p className="error" role="alert">{note}</p>}
         <button className="btn" type="submit" disabled={!email.trim() || busy} data-testid="btn-ask-parent">{busy ? "sending…" : "ask them"}</button>
       </form>
-      <p className="dim kid-step-small">
+      <p className="kid-step-small">
         we use it to ask them and nothing else. if they say no, or don't answer in 7 days, we delete it. don't put your own email here.{" "}
         <a href={PRIVACY_URL} target="_blank" rel="noopener noreferrer">privacy</a>
       </p>

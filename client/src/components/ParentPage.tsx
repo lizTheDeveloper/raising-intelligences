@@ -99,7 +99,7 @@ export function ParentPage({ link }: { link: string }) {
         ) : (
           <button className="btn btn-secondary" disabled={busy} onClick={() => void askDelete()}>stop them and delete their games</button>
         )}
-        {sure && <p className="dim kid-step-small">A game they played with a partner is deleted for both of them. This can't be undone.</p>}
+        {sure && <p className="kid-step-small">A game they played with a partner is deleted for both of them. This can't be undone.</p>}
         {error && <p className="error" role="alert">That didn't go through. Try again.</p>}
       </div>
     );
@@ -121,7 +121,7 @@ export function ParentPage({ link }: { link: string }) {
       {partnerBox}
       <button className="btn" disabled={busy} onClick={() => void decide("yes")} data-testid="parent-yes">I'm their parent or guardian, and yes</button>
       <button className="btn btn-secondary" disabled={busy} onClick={() => void decide("no")} data-testid="parent-no">no</button>
-      <p className="dim kid-step-small">If you say no, or do nothing for 7 days, we delete your email. <a href={PRIVACY_URL} target="_blank" rel="noopener noreferrer">privacy</a></p>
+      <p className="kid-step-small">If you say no, or do nothing for 7 days, we delete your email. <a href={PRIVACY_URL} target="_blank" rel="noopener noreferrer">privacy</a></p>
       {error && <p className="error" role="alert">That didn't go through. Try again.</p>}
     </div>
   );

@@ -482,7 +482,7 @@ export function MultiplayerGame({ joinGameId, matrixDisplayName }: Props) {
                 onChange={(e) => setNameInput(e.target.value)}
                 autoFocus
               />
-              {kidsOn && <AgeFields value={ageInput} onChange={setAgeInput} askBirthday />}
+              {kidsOn && <div className="two-player-age"><AgeFields value={ageInput} onChange={setAgeInput} askBirthday /></div>}
               <button className="btn" type="submit" disabled={!nameInput.trim() || !formReady}>
                 join
               </button>
@@ -507,7 +507,7 @@ export function MultiplayerGame({ joinGameId, matrixDisplayName }: Props) {
                 value={nameInput}
                 onChange={(e) => setNameInput(e.target.value)}
               />
-              {kidsOn && <AgeFields value={ageInput} onChange={setAgeInput} askBirthday />}
+              {kidsOn && <div className="two-player-age"><AgeFields value={ageInput} onChange={setAgeInput} askBirthday /></div>}
               <p className="dim" style={{ marginTop: 24 }}>your child-rearing partner</p>
               <select
                 className="relationship-select"
