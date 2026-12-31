@@ -1,4 +1,4 @@
-// Folkfork game kit 1.0.0. A copy: change it in multiverse_games/shared/game-kit.
+// Folkfork game kit 1.0.1. A copy: change it in multiverse_games/shared/game-kit.
 export interface BugKind { slug: string; emoji: string; label: string }
 export const BUG_KINDS: BugKind[];
 export const MIN_TEXT: number;

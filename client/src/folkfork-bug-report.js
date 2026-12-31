@@ -1,4 +1,4 @@
-// Folkfork game kit 1.0.0. A copy: change it in multiverse_games/shared/game-kit.
+// Folkfork game kit 1.0.1. A copy: change it in multiverse_games/shared/game-kit.
 // The Folkfork "Report a bug" form: one dialog, for every studio game.
 // Source: multiverse_games/shared/game-kit/folkfork-bug-report.js. Change it there, then copy it to the games.
 //
@@ -27,10 +27,11 @@ export function folkforkMode(win = globalThis) {
   if (set) return set;
   let q;
   try { q = new URLSearchParams(win.location?.search || ''); } catch { q = new URLSearchParams(); }
-  if (q.get('kids') === 'true') return 'kids';
-  const named = q.get('mode') || '';
+  const on = (name) => /^(true|1)$/i.test(q.get(name) || '');
+  if (on('kids')) return 'kids';
+  const named = (q.get('mode') || '').toLowerCase();
   if (/^(classroom|kids)(-ai)?$/.test(named)) return named;
-  if (q.get('classroom') === 'true') return 'classroom';
+  if (on('classroom')) return 'classroom';
   let cookie = '';
   try { cookie = doc?.cookie || ''; } catch { /* a sandboxed frame has no cookies */ }
   return /(?:^|;\s*)folkfork_mode=((?:classroom|kids)(?:-ai)?)(?:;|$)/.exec(cookie)?.[1] || '';
@@ -75,7 +76,7 @@ const CSS = `
 .ff-bug p{margin:0 0 12px;font-size:15px;color:inherit}
 .ff-bug button{min-height:44px;cursor:pointer;color:inherit;background:transparent;border:1px solid var(--ff-bug-line,#4a4f5c);border-radius:8px;font-size:15px}
 .ff-bug button:focus-visible,.ff-bug textarea:focus-visible{outline:3px solid var(--ff-bug-accent,#ffd166);outline-offset:2px}
-.ff-bug .ff-x{position:absolute;top:12px;right:12px;width:44px;font-size:22px;line-height:1}
+.ff-bug .ff-x{padding:0;text-align:center;position:absolute;top:12px;right:12px;width:44px;font-size:22px;line-height:1}
 .ff-bug .ff-kinds{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 14px;padding:0;border:0}
 .ff-bug .ff-kinds legend{padding:0;margin:0 0 8px;font-size:15px}
 .ff-bug .ff-kinds button{padding:8px 10px;text-align:left}
@@ -85,7 +86,7 @@ const CSS = `
  color:inherit;background:var(--ff-bug-field,#0b0c10);border:1px solid var(--ff-bug-line,#4a4f5c);border-radius:8px}
 .ff-bug .ff-small{margin:8px 0 12px;font-size:13px;opacity:.85}
 .ff-bug .ff-error{margin:0 0 12px;font-size:15px;color:var(--ff-bug-error,#ffb4a8)}
-.ff-bug .ff-send{width:100%;font-weight:600;color:var(--ff-bug-on-accent,#14161c);background:var(--ff-bug-accent,#ffd166);border-color:transparent}
+.ff-bug .ff-send{width:100%;text-align:center;font-weight:600;color:var(--ff-bug-on-accent,#14161c);background:var(--ff-bug-accent,#ffd166);border-color:transparent}
 .ff-bug .ff-send[aria-disabled=true]{opacity:.55;cursor:default}
 .ff-bug [hidden]{display:none!important}
 @media (max-width:380px){.ff-bug .ff-kinds{grid-template-columns:1fr}}`;
