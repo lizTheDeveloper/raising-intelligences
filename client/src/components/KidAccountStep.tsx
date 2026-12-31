@@ -13,6 +13,7 @@ const POLL_MS = 5000;
 
 const PROBLEM: Partial<Record<AskOutcome, string>> = {
   bad_email: "that doesn't look like an email address. check it and try again.",
+  too_many: "too many tries from here. wait ten minutes, then try again.",
   failed: "we couldn't send the email. try again in a minute.",
 };
 

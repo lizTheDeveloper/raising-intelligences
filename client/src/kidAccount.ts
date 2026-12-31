@@ -67,7 +67,7 @@ export async function fetchKidState(): Promise<KidState> {
   }
 }
 
-export type AskOutcome = "sent" | "already_written" | "confirmed" | "bad_email" | "failed";
+export type AskOutcome = "sent" | "already_written" | "confirmed" | "bad_email" | "too_many" | "failed";
 
 export async function askParent(parentEmail: string): Promise<AskOutcome> {
   try {
@@ -77,7 +77,7 @@ export async function askParent(parentEmail: string): Promise<AskOutcome> {
       body: JSON.stringify({ parentEmail }),
     });
     if (res.status === 400) return "bad_email";
-    if (res.status === 429) return "already_written";
+    if (res.status === 429) return "too_many";
     if (!res.ok) return "failed";
     const b = (await res.json()) as { secret?: string; status: KidStatus; mail: "sent" | "already_written" };
     if (b.secret) write(SECRET_KEY, b.secret);

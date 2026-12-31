@@ -37,6 +37,21 @@ export function ParentPage({ link }: { link: string }) {
     }
   };
 
+  /** Counts the games again first: their kid may have started one since this page opened. */
+  const askDelete = async () => {
+    setBusy(true);
+    setError(false);
+    try {
+      const v = await fetchParentView(link);
+      setView(v);
+      setSure(!!v);
+    } catch {
+      setError(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   if (view === "loading") return <div className="lobby" aria-busy="true" />;
 
   if (view === null) {
@@ -82,7 +97,7 @@ export function ParentPage({ link }: { link: string }) {
             yes, delete {view.games === 1 ? "1 game" : `${view.games} games`} for good
           </button>
         ) : (
-          <button className="btn btn-secondary" disabled={busy} onClick={() => setSure(true)}>stop them and delete their games</button>
+          <button className="btn btn-secondary" disabled={busy} onClick={() => void askDelete()}>stop them and delete their games</button>
         )}
         {sure && <p className="dim kid-step-small">A game they played with a partner is deleted for both of them. This can't be undone.</p>}
         {error && <p className="error" role="alert">That didn't go through. Try again.</p>}

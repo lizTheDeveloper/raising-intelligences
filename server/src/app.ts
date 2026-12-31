@@ -263,8 +263,8 @@ export function buildServer(options: BuildServerOptions): BuiltServer {
 
   // Each ask can put a mail in someone's inbox: few per IP, and three a day per address (kids/service.ts).
   const kidAskLimit = rateLimit({ windowMs: 10 * 60_000, max: 6, standardHeaders: true, legacyHeaders: false });
-  // A kid's browser checks for its parent's answer every five seconds.
-  const kidReadLimit = rateLimit({ windowMs: 60_000, max: 60, standardHeaders: true, legacyHeaders: false });
+  // A kid's browser checks for its parent's answer every five seconds, and a school shares one IP.
+  const kidReadLimit = rateLimit({ windowMs: 60_000, max: 600, standardHeaders: true, legacyHeaders: false });
 
   // Single shared lock map — prevents cross-module races between game.ts,
   // endgame.ts, and socket handlers operating on the same game concurrently.
