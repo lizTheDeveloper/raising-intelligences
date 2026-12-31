@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { asInvitePeek, asTerms, loadInvite, saveInvite, type InvitePeek, type StoredInvite } from "../hostInvite";
 import { saveHostPass } from "../hostPortal";
 import { HostTermsView } from "./HostTermsView";
+import { noteUnder18 } from "../bugReport";
 
 /**
  * Host onboarding by invite (persona tests, S2-5), at `?hostinvite=<token>`.
@@ -39,6 +40,7 @@ export function HostInvite({ route }: { route: { token: string } | { back: true 
   const [invite, setInvite] = useState<StoredInvite | null>(null);
   const [peek, setPeek] = useState<InvitePeek | null>(null);
   const [step, setStep] = useState<Step>("loading");
+  useEffect(() => { if (step === "minor") noteUnder18(); }, [step]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);

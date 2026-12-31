@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { SoloGame } from "./components/SoloGame";
 import { MultiplayerGame } from "./components/MultiplayerGame";
 import { AdminApp } from "./components/admin/AdminApp";
@@ -18,6 +18,7 @@ import { Account, probeAccount } from "./components/Account";
 import { isAccountRoute } from "./shareCodes";
 import { HostInvite } from "./components/HostInvite";
 import { hostInviteRoute } from "./hostInvite";
+import { setScreen } from "./bugReport";
 
 const TAGLINES = [
   // funny
@@ -359,6 +360,8 @@ export function App() {
   const [theme, setTheme] = useState<Theme>("theme-ocean-grunge");
   const auth = useMatrixAuth();
   const titleSeenRef = useRef(false);
+
+  useLayoutEffect(() => setScreen(mode), [mode]);
 
   // Apply theme to body so it persists across all game screens
   useEffect(() => {

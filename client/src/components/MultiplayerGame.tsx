@@ -21,6 +21,7 @@ import { HandleExchange, StrangerGameEnded, StrangerReport } from "./StrangerExc
 import { AccountLink, ShareStep } from "./ShareStep";
 import { StudioLearning } from "./StudioLearning";
 import { endSteps } from "../shareCodes";
+import { setPhase } from "../bugReport";
 
 const API = import.meta.env.BASE_URL + "api";
 
@@ -217,6 +218,7 @@ export function MultiplayerGame({ joinGameId, matrixDisplayName }: Props) {
   }, [mp.state, mp.gameId, retryOpening]);
 
   const state = mp.state;
+  useEffect(() => setPhase(state?.phase), [state?.phase]);
   // Stranger games: a report control on every screen of the game itself.
   const strangerControls = state?.strangerRun ? <StrangerReport reported={mp.strangerReported} onReport={mp.reportStranger} /> : null;
   const mySlot = mp.slot;

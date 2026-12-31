@@ -9,6 +9,7 @@ import { eventHasOnlyThirdPartyFrames } from "./errorNoise";
 import { scrubBreadcrumb, scrubEvent } from "./sentryScrub";
 import { BEFORE_SEND_HOOK, analyticsAllowed, meetupSession, umamiBeforeSend, umamiScriptAttributes } from "./umamiScript";
 import { untrackedLanding } from "./meetupCard";
+import { mountBugButton } from "./bugReport";
 import "./global.css";
 
 /**
@@ -119,6 +120,8 @@ if (analyticsOn && !untrackedLanding(location.search)) startSessionTracking();
 const cabinet = new CampusCabinet({ win: window, base: import.meta.env.BASE_URL });
 setActiveCabinet(cabinet);
 cabinet.start();
+
+mountBugButton();
 
 function render(): void {
   createRoot(document.getElementById("root")!).render(
