@@ -17,6 +17,7 @@ import { ESCALATION_DARK_CONCERN } from "../safety/escalation.js";
 import { InMemoryChildSafetyStore, PgChildSafetyStore, type ChildSafetyStore } from "../safety/child-safety/store.js";
 import { InMemoryPartnerPaymentStore, PgPartnerPaymentStore, type PartnerPaymentStore } from "../payments/store.js";
 import { InMemoryStrangerStore, PgStrangerStore, type StrangerStore } from "../stranger/store.js";
+import { InMemoryKidStore, PgKidStore, type KidStore } from "../kids/store.js";
 import { InMemoryHostStore, PgHostStore, type HostStore } from "../hosts/store.js";
 import {
   isWithheld,
@@ -89,6 +90,8 @@ export interface GameRepository {
   readonly stranger: StrangerStore;
   /** Meetup host tools (migration 034). */
   readonly hosts: HostStore;
+  /** Kid accounts: a parent's email for a player under 18 (migration 039). */
+  readonly kids: KidStore;
   /** Upsert the top-level game checkpoint (phase, counters, identity doc). */
   saveGame(state: GameState): Promise<void>;
   saveMessage(gameId: string, message: Message): Promise<void>;
@@ -406,11 +409,13 @@ export class PgGameRepository implements GameRepository {
   readonly partnerPayments: PartnerPaymentStore;
   readonly stranger: StrangerStore;
   readonly hosts: HostStore;
+  readonly kids: KidStore;
   constructor(private db: Pick<pg.Pool, "query"> & Partial<Pick<pg.Pool, "connect">> = pool) {
     this.childSafety = new PgChildSafetyStore(db);
     this.partnerPayments = new PgPartnerPaymentStore(db);
     this.stranger = new PgStrangerStore(db);
     this.hosts = new PgHostStore(db);
+    this.kids = new PgKidStore(db);
   }
 
   async saveGame(state: GameState): Promise<void> {
@@ -1313,6 +1318,7 @@ export class InMemoryGameRepository implements GameRepository {
   readonly partnerPayments: PartnerPaymentStore = new InMemoryPartnerPaymentStore();
   readonly stranger: StrangerStore = new InMemoryStrangerStore();
   readonly hosts: HostStore = new InMemoryHostStore();
+  readonly kids: KidStore = new InMemoryKidStore();
   private games = new Map<
     string,
     {
@@ -1769,6 +1775,7 @@ export class InMemoryGameRepository implements GameRepository {
     this.gameIpAddresses.delete(gameId);
     this.gameCampusSubs.delete(gameId);
     this.gameAges.delete(gameId);
+    this.kids.forgetGame(gameId);
     this.accessSecretHashes.delete(gameId);
     this.legacyReadHashes.delete(gameId);
     for (const [key, a] of [...this.answers]) {

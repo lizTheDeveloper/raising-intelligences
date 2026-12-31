@@ -9,7 +9,12 @@ import { eventHasOnlyThirdPartyFrames } from "./errorNoise";
 import { scrubBreadcrumb, scrubEvent } from "./sentryScrub";
 import { BEFORE_SEND_HOOK, analyticsAllowed, meetupSession, umamiBeforeSend, umamiScriptAttributes } from "./umamiScript";
 import { untrackedLanding } from "./meetupCard";
+import { takeParentLink } from "./kidAccount";
 import "./global.css";
+
+// Kid accounts: a parent's private link leaves the address bar before error
+// reporting or analytics can see it, and nothing on their page is tracked.
+const parentLink = takeParentLink();
 
 /**
  * Browser error reporting to GlitchTip (project 6). The server has reported via
@@ -94,7 +99,7 @@ if (import.meta.env.VITE_SENTRY_DSN) {
 // Global Privacy Control: no Umami at all (no script, no events). A session
 // that began at a meetup card, the portal, the deck or the account page sends
 // no referrer, and no payload carries a query (see umamiScript.ts).
-const analyticsOn = analyticsAllowed(navigator as Navigator & { globalPrivacyControl?: unknown });
+const analyticsOn = !parentLink && analyticsAllowed(navigator as Navigator & { globalPrivacyControl?: unknown });
 const fromMeetup = meetupSession(untrackedLanding(location.search), (() => { try { return window.sessionStorage; } catch { return undefined; } })());
 if (import.meta.env.PROD && analyticsOn) {
   (window as unknown as Record<string, unknown>)[BEFORE_SEND_HOOK] = (type: string, payload: { url?: unknown; referrer?: unknown }) =>
@@ -123,7 +128,7 @@ cabinet.start();
 function render(): void {
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
-      <App />
+      <App parentLink={parentLink} />
     </StrictMode>
   );
 }

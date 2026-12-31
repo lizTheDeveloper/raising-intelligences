@@ -1769,3 +1769,34 @@ button.stranger-report { align-self: flex-end; font-size: 0.85em; }
   .deck, .deck * { color: #000 !important; }
   .deck-questions li { break-inside: avoid; }
 }
+
+/* Kid accounts: asking a parent, waiting, and the parent's own page. */
+.kid-step {
+  max-width: 440px;
+  margin: 0 auto;
+  padding: 48px 20px;
+  text-align: center;
+  line-height: 1.7;
+}
+.kid-step h1 { font-size: 24px; font-weight: 300; margin-bottom: 16px; }
+.kid-step h2 { font-size: 14px; font-weight: 400; margin: 20px 0 4px; }
+.kid-step p { margin: 0 0 12px; }
+.kid-step form { display: flex; flex-direction: column; align-items: center; gap: 12px; margin: 24px 0; }
+.kid-step .name-input[type="email"] { width: 100%; max-width: 320px; }
+.kid-step .btn { display: block; margin: 16px auto 0; }
+.kid-step .btn-link { display: block; margin: 16px auto 0; }
+.kid-step hr { border: 0; border-top: 1px solid var(--fg-dim); opacity: 0.4; margin: 32px 0 16px; }
+.kid-step-small { font-size: 12px; margin-top: 20px !important; color: var(--fg); opacity: 0.8; }
+.kid-step-small a { color: inherit; }
+.parent-page { text-align: left; }
+.parent-page h1 { text-align: center; }
+.parent-page ul { padding-left: 20px; margin: 0 0 12px; }
+.parent-page li { margin-bottom: 6px; }
+.parent-check { display: flex; gap: 10px; align-items: flex-start; text-align: left; margin: 20px 0 4px; cursor: pointer; }
+.parent-check input { margin-top: 6px; }
+.parent-danger { color: var(--warm); border-color: var(--warm); }
+.two-player-age { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 16px; }
+.birthday-question { border: 0; padding: 0; margin: 4px 0 0; font-size: 12px; }
+.birthday-question legend { margin: 0 auto 6px; }
+.birthday-question label { margin: 0 10px; cursor: pointer; }
+.birthday-question input { margin-right: 6px; }

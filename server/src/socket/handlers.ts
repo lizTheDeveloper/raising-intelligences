@@ -64,6 +64,7 @@ import { logIp } from "../safety/child-safety/vault.js";
 import { campusIdentityForRequest, isCampusSubBanned, sanitizeClaimedUserId, seatOccupant } from "../security/campus-identity.js";
 import { evaluateEscalation } from "../safety/escalation.js";
 import { getSocketIp } from "../lib/client-ip.js";
+import { seatKey, type KidAccounts, type KidNeed } from "../kids/service.js";
 import { buildSceneTranscript } from "../game/context-assembler.js";
 import { captureException } from "../observability/sentry.js";
 import { generateMultiplayerAlbums } from "../game/album-generator.js";
@@ -84,6 +85,8 @@ export interface SocketDeps {
   share?: ShareService | null;
   /** Host tools studio learning (STUDIO_LEARNING). */
   learning?: LearningService | null;
+  /** Kid accounts. Absent, or off: no age is asked and nothing below changes. */
+  kids?: KidAccounts;
   io: Server;
   games: Map<string, GameState>;
   sessions: Map<string, Session>;
@@ -139,6 +142,8 @@ interface SocketData {
   occupant?: string;
   /** The seat's verified campus id, bound with the seat (web cabinets). */
   campusSub?: string | null;
+  /** Kid accounts: this seat's key, when its player is under 18. Their parent's yes is re-checked on every step. */
+  kidSeat?: string;
 }
 
 // Mirrors routes/game.ts's MAX_MESSAGE_LENGTH — REST's /therapy-message
@@ -305,7 +310,7 @@ function lobbyState(session: Session): LobbyState {
 export function registerSocketHandlers(deps: SocketDeps): void {
   const { io, games, sessions, conversationEngine, endgameEngine, repo, llm,
           gameLocks = new Map<string, Promise<void>>(),
-          handoffTtlMs = HANDOFF_TTL_MS, payments, stranger, hostTools, share, learning } = deps;
+          handoffTtlMs = HANDOFF_TTL_MS, payments, stranger, hostTools, share, learning, kids } = deps;
   const hostsOn = () => (hostTools?.active() ? hostTools : null);
   /** The end screens of a stranger game at a meetup (no I/O: STATE is synchronous). */
   const meetupEnd = (gameId: string): { handles: boolean; share: boolean; learning: boolean; host?: string } | null => {
@@ -611,6 +616,12 @@ export function registerSocketHandlers(deps: SocketDeps): void {
     E.READY, E.PARENT_MESSAGE, E.THERAPY_MESSAGE, E.START_SIDEBAR, E.END_SIDEBAR,
     E.END_CHAT, E.START_EPILOGUE, E.ADULT_CHAT, E.REPORT_CARD,
   ]);
+  // Kid accounts: everything a seated player does that generates, or reaches the other player.
+  const KID_GATED = new Set<string>([...GENERATING_EVENTS, E.SUBMIT_PERSONALITY, E.RETRY_OPENING, E.REQUEST_HANDOFF]);
+  /** The other seats of a game, as kid-account keys. */
+  const otherSeats = (gameId: string, token?: string): string[] =>
+    (sessions.get(gameId)?.players ?? []).filter((p) => p.token !== token).map((p) => seatKey(p.token));
+
   // Everything a stranger seat does that generates, or reaches the other
   // player: re-checked on every event.
   const STRANGER_GATED = new Set<string>([...GENERATING_EVENTS, E.SUBMIT_PERSONALITY, E.RETRY_OPENING, E.TYPING]);
@@ -917,6 +928,22 @@ export function registerSocketHandlers(deps: SocketDeps): void {
       );
     });
 
+    // Kid accounts: a parent can take their yes back at any time, so a seat is
+    // checked at each step, not only when it is taken. (Stranger seats are
+    // ID-checked adults and never have a kidSeat.)
+    socket.use((packet, next) => {
+      const { gameId, kidSeat } = data;
+      if (!kidSeat || !gameId || !kids?.active() || !KID_GATED.has(String(packet[0]))) return next();
+      const token = sessions.get(gameId)?.players.find((p) => seatKey(p.token) === kidSeat)?.token;
+      kids.need(gameId, kidSeat, undefined, otherSeats(gameId, token)).then(
+        (need) => (need ? void socket.emit(E.KID_NEED, { need }) : next()),
+        (err) => {
+          logger.error("kid_seat_check_failed", { gameId, error: err instanceof Error ? err.message : String(err) });
+          socket.emit(E.ERROR, { error: "couldn't check this seat. try again." });
+        },
+      );
+    });
+
     socket.use((packet, next) => {
       const gameId = data.gameId;
       if (!payments?.active() || !gameId || !GENERATING_EVENTS.has(String(packet[0]))) return next();
@@ -937,6 +964,8 @@ export function registerSocketHandlers(deps: SocketDeps): void {
     function fail(message: string): void {
       socket.emit(E.ERROR, { error: message });
     }
+
+    const refuse = (need: KidNeed): void => void socket.emit(E.KID_NEED, { need });
 
     // Report an unexpected socket-handler error to Sentry/GlitchTip (no-op
     // unless SENTRY_DSN is set), then surface it to the client via `fail`.
@@ -975,6 +1004,10 @@ export function registerSocketHandlers(deps: SocketDeps): void {
       // must behave exactly as before.
       const campus = payload.campusIdentity ? await campusIdentityForRequest(repo, payload.campusIdentity) : NO_CAMPUS;
       if (campus.sub && (await isCampusSubBanned(repo, campus.sub))) return fail("Forbidden");
+      const k = kids?.active() ? kids : null;
+      const isAdult = k ? k.classify(payload.birthYear, payload.hadBirthday) : null;
+      const admitted = k ? await k.admit({ isAdult, secret: payload.kidAccount, partner: true }) : null;
+      if (admitted?.need) return refuse(admitted.need);
       const state = createGame(payload.childName, payload.relationshipType);
       games.set(state.id, state);
       await repo.saveGame(state);
@@ -993,6 +1026,10 @@ export function registerSocketHandlers(deps: SocketDeps): void {
       });
 
       bindSeat(data, state.id, added.player);
+      if (k && admitted?.need === null) {
+        await k.fileSeat(state.id, seatKey(added.player.token), isAdult === true, admitted.accountId);
+        data.kidSeat = isAdult ? undefined : seatKey(added.player.token);
+      }
       await socket.join(state.id);
       await socket.join(slotRoom(state.id, added.player.slot));
 
@@ -1103,6 +1140,7 @@ export function registerSocketHandlers(deps: SocketDeps): void {
       // the verified adult the seat was matched to (re-checked every time).
       // Recognised from state already in hand (or this process's own run
       // table): an ordinary game takes no extra await here.
+      const k = kids?.active() ? kids : null;
       let strandedNoShow = false;
       let strangerEnded = false;
       if (stranger?.matching && (state.relationshipType === STRANGER_RELATIONSHIP || stranger.matching.isRun(gameId))) {
@@ -1191,6 +1229,7 @@ export function registerSocketHandlers(deps: SocketDeps): void {
         session = moved.session;
         sessions.set(gameId, session);
         bindSeat(data, gameId, moved.player);
+        data.kidSeat = k && (await k.isKidSeat(gameId, seatKey(moved.player.token))) ? seatKey(moved.player.token) : undefined;
         await socket.join(gameId);
         await socket.join(slotRoom(gameId, moved.player.slot));
         // The new device gets the ordinary long-lived credential, which it
@@ -1212,6 +1251,22 @@ export function registerSocketHandlers(deps: SocketDeps): void {
           // The seat's own verified campus id is banned: no way back in.
           if (await isCampusSubBanned(repo, existing.campusSub)) return fail("Forbidden");
           // Re-read after the await: never write back a stale session.
+          session = sessions.get(gameId) ?? session;
+          existing = getPlayerByToken(session, payload.playerToken);
+        }
+        // (A stranger seat's adult was ID-checked just above.)
+        if (existing && k && strangerSeat?.gameId !== gameId) {
+          // A seat from before kid accounts gives its age now, once.
+          const key = seatKey(existing.token);
+          const others = otherSeats(gameId, existing.token);
+          let need = await k.need(gameId, key, payload.kidAccount, others);
+          const isAdult = need === "age" ? k.classify(payload.birthYear, payload.hadBirthday) : null;
+          if (isAdult !== null) {
+            await k.fileSeat(gameId, key, isAdult, null);
+            need = await k.need(gameId, key, payload.kidAccount, others);
+          }
+          if (need) return refuse(need);
+          // Re-read after the awaits: never write back a stale session.
           session = sessions.get(gameId) ?? session;
           existing = getPlayerByToken(session, payload.playerToken);
         }
@@ -1237,6 +1292,7 @@ export function registerSocketHandlers(deps: SocketDeps): void {
             await repo.savePlayer(gameId, pl.slot, pl.displayName, pl.token, pl.userId, pl.campusSub);
           }
           bindSeat(data, gameId, reconnected.player);
+          data.kidSeat = k && (await k.isKidSeat(gameId, seatKey(reconnected.player.token))) ? seatKey(reconnected.player.token) : undefined;
           await socket.join(gameId);
           await socket.join(slotRoom(gameId, reconnected.player.slot));
           await logIp(repo.childSafety, {
@@ -1257,6 +1313,12 @@ export function registerSocketHandlers(deps: SocketDeps): void {
           return;
         }
       }
+
+      // Kid accounts: a new player says how old they are before they get a seat.
+      const newcomerAdult = k ? k.classify(payload.birthYear, payload.hadBirthday) : null;
+      const admitted = k ? await k.admit({ isAdult: newcomerAdult, secret: payload.kidAccount, partner: true, gameId, others: otherSeats(gameId) }) : null;
+      if (admitted?.need) return refuse(admitted.need);
+      if (k) session = sessions.get(gameId) ?? session;
 
       // New player: assign to first free slot
       let added;
@@ -1281,6 +1343,10 @@ export function registerSocketHandlers(deps: SocketDeps): void {
       clearParentContext();
 
       bindSeat(data, gameId, added.player);
+      if (k && admitted?.need === null) {
+        await k.fileSeat(gameId, seatKey(added.player.token), newcomerAdult === true, admitted.accountId);
+        data.kidSeat = newcomerAdult ? undefined : seatKey(added.player.token);
+      }
       await socket.join(gameId);
       await socket.join(slotRoom(gameId, added.player.slot));
 

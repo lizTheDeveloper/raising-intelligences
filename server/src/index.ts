@@ -110,7 +110,7 @@ async function main() {
       ? "/raising-intelligences/socket.io"
       : "/socket.io";
 
-  const { httpServer, close, stranger } = buildServer({
+  const { httpServer, close, stranger, kids } = buildServer({
     llm,
     repo,
     adminQueries,
@@ -131,6 +131,8 @@ async function main() {
       : undefined,
   });
   stranger.logState();
+  kids.logState();
+  kids.startPurge();
 
   const PORT = process.env.PORT || 3000;
   httpServer.listen(PORT, () => {

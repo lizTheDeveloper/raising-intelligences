@@ -2,6 +2,7 @@ import type { HandleState } from "../components/StrangerExchange";
 import { asLearningMessage, asShareMessage, type LearningMessage, type ShareMessage, type ShareSnapshot, type ShareView } from "../shareCodes";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
+import { kidSecret, needFrom, type KidNeed, type PlayerAge } from "../kidAccount";
 import { track, mark, secondsSince, bucketSeconds } from "../analytics";
 
 const E = {
@@ -46,6 +47,8 @@ const E = {
   HANDOFF_CODE: "handoff_code",
   /** Another live socket took over our slot. */
   SUPERSEDED: "superseded",
+  /** Kid accounts: `{ need }`. What this device last asked for did not happen. */
+  KID_NEED: "kid_need",
   JOINED: "joined",
   LOBBY: "lobby",
   STATE: "state",
@@ -348,6 +351,16 @@ export function useMultiplayer() {
    * last round of work removed.
    */
   const [superseded, setSuperseded] = useState(false);
+  /** Kid accounts: what this player still has to do before they get, or keep, their seat. */
+  const [kidNeed, setKidNeed] = useState<KidNeed | null>(null);
+  /** The last seat asked for and not yet given, in memory only: it can hold a birth year. */
+  const lastSeatAsk = useRef<{ event: string; payload: Record<string, unknown> } | null>(null);
+  /** Every CREATE and JOIN goes out through here, with this device's kid account if it has one. */
+  const askSeat = useCallback((socket: Socket, event: string, payload: Record<string, unknown>) => {
+    lastSeatAsk.current = { event, payload };
+    const kidAccount = kidSecret();
+    socket.emit(event, { ...payload, ...(kidAccount ? { kidAccount } : {}) });
+  }, []);
   const playerTokenRef = useRef<string | null>(null);
   /**
    * Suppresses the automatic rejoin-on-connect while superseded.
@@ -571,7 +584,7 @@ export function useMultiplayer() {
       const pending = pendingHandoffRef.current;
       if (pending) {
         pendingHandoffRef.current = null;
-        socket.emit(E.JOIN_GAME, { gameId: pending.gameId, handoffCode: pending.code });
+        askSeat(socket, E.JOIN_GAME, { gameId: pending.gameId, handoffCode: pending.code });
         return;
       }
       // An explicit "play here instead" outranks the automatic resume below —
@@ -580,7 +593,7 @@ export function useMultiplayer() {
       const reclaim = pendingReclaimRef.current;
       if (reclaim) {
         pendingReclaimRef.current = null;
-        socket.emit(E.JOIN_GAME, { ...reclaim, ...strangerPass() });
+        askSeat(socket, E.JOIN_GAME, { ...reclaim, ...strangerPass() });
         return;
       }
       // Don't crawl back into a game another device has taken over. Purely a
@@ -593,7 +606,7 @@ export function useMultiplayer() {
       // whether socket.io flushes a buffered join before or after this handler.
       const resume = loadResume();
       if (resume && shouldAutoResume(resume)) {
-        socket.emit(E.JOIN_GAME, {
+        askSeat(socket, E.JOIN_GAME, {
           gameId: resume.gameId,
           playerToken: resume.playerToken,
           campusIdentity: campusIdentity(),
@@ -603,6 +616,8 @@ export function useMultiplayer() {
     });
 
     socket.on("disconnect", () => setConnected(false));
+
+    socket.on(E.KID_NEED, (d: unknown) => setKidNeed(needFrom(403, d)));
 
     socket.on(E.JOINED, (d: { gameId: string; slot: Slot; playerToken?: string; campus?: string }) => {
       if (d.campus === "unknown") campusIdentityUnknown();
@@ -620,6 +635,8 @@ export function useMultiplayer() {
         setStrangerNoShow(false);
         setStrangerEnded(false);
       }
+      setKidNeed(null);
+      lastSeatAsk.current = null;
       setGameId(d.gameId);
       gameIdRef.current = d.gameId;
       setSlot(d.slot);
@@ -830,23 +847,31 @@ export function useMultiplayer() {
     };
   }, []);
 
+  /** Kid accounts: the seat request goes again, with an age this time or after a parent's yes. */
+  const retrySeat = useCallback((age?: PlayerAge) => {
+    const resume = loadResume();
+    const last = lastSeatAsk.current
+      ?? (resume ? { event: E.JOIN_GAME, payload: { gameId: resume.gameId, playerToken: resume.playerToken, ...strangerPass() } } : null);
+    if (last) askSeat(ensureSocket(), last.event, { ...last.payload, ...age });
+  }, [askSeat, ensureSocket]);
+
   const createGame = useCallback(
-    (childName: string, relationshipType: string, displayName: string) => {
+    (childName: string, relationshipType: string, displayName: string, age?: PlayerAge) => {
       const userId = window.matrixAuth?.getUserId() ?? undefined;
       // Spent on the first STATE, not here: a create can fail, and JOINED fires
       // again on every reconnect, so neither is a safe place to say "a game
       // began". See lastCountedRef.
       createdHereRef.current = true;
       track("setup_submitted", { mode: "multiplayer", nameProvided: !!childName.trim() });
-      ensureSocket().emit(E.CREATE_GAME, { childName, relationshipType, displayName, userId, campusIdentity: campusIdentity() });
+      askSeat(ensureSocket(), E.CREATE_GAME, { childName, relationshipType, displayName, userId, campusIdentity: campusIdentity(), ...age });
     },
     [ensureSocket]
   );
 
   const joinGame = useCallback(
-    (id: string, displayName: string) => {
+    (id: string, displayName: string, age?: PlayerAge) => {
       const userId = window.matrixAuth?.getUserId() ?? undefined;
-      ensureSocket().emit(E.JOIN_GAME, { gameId: id, displayName, userId, campusIdentity: campusIdentity() });
+      askSeat(ensureSocket(), E.JOIN_GAME, { gameId: id, displayName, userId, campusIdentity: campusIdentity(), ...age });
     },
     [ensureSocket]
   );
@@ -905,7 +930,7 @@ export function useMultiplayer() {
       const socket = ensureSocket();
       if (socket.connected) {
         pendingHandoffRef.current = null;
-        socket.emit(E.JOIN_GAME, { gameId: id, handoffCode: code });
+        askSeat(socket, E.JOIN_GAME, { gameId: id, handoffCode: code });
       }
     },
     [ensureSocket]
@@ -936,7 +961,7 @@ export function useMultiplayer() {
     const socket = ensureSocket();
     if (socket.connected) {
       pendingReclaimRef.current = null;
-      socket.emit(E.JOIN_GAME, { gameId, playerToken, ...strangerPass() });
+      askSeat(socket, E.JOIN_GAME, { gameId, playerToken, ...strangerPass() });
     } else {
       // Dropped, or exhausted its reconnection attempts while the player was
       // away. Nudge it; the connect handler spends the intent above.
@@ -1111,6 +1136,8 @@ export function useMultiplayer() {
     epilogue,
     reportCard,
     error,
+    kidNeed,
+    retrySeat,
     createGame,
     joinGame,
     ready,

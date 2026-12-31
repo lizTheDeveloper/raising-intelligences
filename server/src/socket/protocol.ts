@@ -16,6 +16,10 @@ export interface CreateGamePayload {
   userId?: string;
   /** Web cabinets: identity token from POST /api/campus-pass (verified server-side). */
   campusIdentity?: string;
+  /** Kid accounts: the player's own age, and (under 18) their account's secret. */
+  birthYear?: number;
+  hadBirthday?: boolean;
+  kidAccount?: string;
 }
 export interface JoinGamePayload {
   gameId: string;
@@ -39,6 +43,10 @@ export interface JoinGamePayload {
    * in minutes, and is burned on first use.
    */
   handoffCode?: string;
+  /** Kid accounts: as in CreateGamePayload. A returning seat sends an age only if it never gave one. */
+  birthYear?: number;
+  hadBirthday?: boolean;
+  kidAccount?: string;
 }
 export interface ReadyPayload {
   ready: boolean;
@@ -299,6 +307,8 @@ export const SOCKET_EVENTS = {
   REPORT_CARD_READY: "report_card_ready",
   SCENE_ENDED: "scene_ended",
   ERROR: "error",
+  /** Kid accounts, to one socket: `{ need: KidNeed }`. What it asked for did not happen. */
+  KID_NEED: "kid_need",
   PERSONALITY_SUBMITTED: "personality_submitted",
   PERSONALITY_SEED_READY: "personality_seed_ready",
 } as const;

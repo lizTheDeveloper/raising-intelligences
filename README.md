@@ -107,6 +107,29 @@ Raise a child with an adult you haven't met (spec: `docs/superpowers/specs/2026-
 - One ID document verifies one account (a keyed hash of its number is bound to the first account), and age is measured conservatively across time zones.
 - Env: `RI_STRANGER_MODE`, `RI_MEETUP_CODES`, `RI_STRIPE_IDENTITY_KEY` (restricted `rk_` key only), `RI_STRIPE_IDENTITY_WEBHOOK_SECRET`, `RI_STRANGER_PEPPER` (**required**, 32+ bytes, `openssl rand -hex 32`; without it stranger mode stays off), `RI_IDENTITY_REDACT`.
 
+## Kid accounts
+
+A player under 18 plays once a parent has confirmed from their own email. **Off unless `RI_KID_ACCOUNTS=on`**; off, no age is asked in partner play and nothing else changes. "Parent" in this section, and on these screens, is the player's real parent or guardian, never the parent they play.
+
+This is not a claim to meet any children's privacy law. A birth year can be made up, and so can "this is my parent's address". What counts as a parent's consent, above all under 13, is for a lawyer.
+
+- **Age.** Asked once per player: solo when a game starts, and of each player when they create or join a two-player game. At a gap of exactly 18 years the game also asks whether they've had their birthday this year. After "under 18", another try on the same device within a day doesn't change the answer.
+- **Asking.** The kid gives a parent's email (`POST /api/kid-account`). We mail that address a private link (`/#parent=…`, in the fragment so no log or analytics sees it). Opening it does nothing; the parent presses yes or no. Three mails per address per day; none for 30 days after a no.
+- **The gate.** `KidAccounts.need` (`server/src/kids/service.ts`) runs on every REST write (`requireGameWriter`), on every seat taken or taken back, and on every generating socket event from a kid's seat. A refusal is a 403 with `need`, or `kid_need` on the socket: `age`, `parent`, `partner` or `two_kids`.
+- **Two players.** A kid plays with a partner only if their parent ticks that box, and two kids can't share a game. Stranger mode stays 18+ by ID check.
+- **Games already under way.** A grown-up's carries on. A kid's is kept and waits for a parent's yes. One with no age on record asks its player once.
+- **Changing their mind.** The same link lets a parent stop play, or stop it and erase the kid's games (`deleteGameCompletely`, so flagged child-safety evidence stays in the vault). A game shared with a partner is erased for both.
+
+| Kept | Where | Until |
+|---|---|---|
+| The parent's email, whether they allow partners, and when they were asked and answered | `kid_accounts` | no or stop: at once. No answer: 7 days. Unused: 12 months |
+| Two credentials (the kid's browser, the parent's link) | `kid_accounts`, SHA-256 only | the same |
+| Grown-up or under 18, per seat, and the account behind it | `kid_seats` | the game is deleted |
+| A keyed hash of each address we wrote to | `kid_mail_limits` | about a day, or 30 days after a no |
+| A copy of the address, and the mail we sent | Plunk, the mail service | we delete the contact when we delete the address; how long Plunk keeps a sent mail isn't confirmed |
+
+Nothing about the kid is stored here: no name, no birth year. Their games are stored like anyone's. Set `RI_KID_HASH_KEY` and `RI_PARENT_MAIL_KEY` to run it; without them no parent can be written to, and no kid can start. To try it locally with no mail sent: `RI_KID_ACCOUNTS=on RI_KID_HASH_KEY=$(openssl rand -hex 32) RI_DEV_PARENT_MAIL_FILE=/tmp/parent-mail.jsonl RI_DEV_MOCK_LLM=true npm run dev`.
+
 ## Architecture
 
 ### Tech

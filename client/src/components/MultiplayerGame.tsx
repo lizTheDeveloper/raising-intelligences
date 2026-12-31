@@ -3,6 +3,9 @@ import { useMultiplayer, clearResume, loadResume, takeHandoffCodeFromUrl } from 
 import { getSavedKids, saveKid, syncKidsToServer, fetchServerKids, mergeKids, THERAPY_TURN_CAP } from "../hooks/useGame";
 import type { SavedKid } from "../hooks/useGame";
 import { track } from "../analytics";
+import { AgeFields, finishedAge, type AgeInput } from "./AgeFields";
+import { KidAccountStep, KidNeedScreen } from "./KidAccountStep";
+import { ageBand, fetchKidState, settleAge, type PlayerAge } from "../kidAccount";
 import { Lobby } from "./Lobby";
 import { GuardianScreen } from "./GuardianScreen";
 import { MessageList } from "./MessageList";
@@ -61,6 +64,21 @@ export function MultiplayerGame({ joinGameId, matrixDisplayName }: Props) {
   const [nameInput, setNameInput] = useState(matrixDisplayName ?? "");
   const [childInput, setChildInput] = useState("");
   const [relationship, setRelationship] = useState(RELATIONSHIP_OPTIONS[0]);
+  // Kid accounts: null until the server says whether they're on. Off, no age is asked here.
+  const [kidsOn, setKidsOn] = useState<boolean | null>(null);
+  useEffect(() => { void fetchKidState().then((s) => setKidsOn(s.on)); }, []);
+  const [ageInput, setAgeInput] = useState<AgeInput>({ year: "" });
+  const [askingParent, setAskingParent] = useState<PlayerAge | null>(null);
+  const age = finishedAge(ageInput);
+  const formReady = kidsOn !== null && (!kidsOn || !!age);
+  /** Create or join, once a parent has been asked if this player is under 18. */
+  const takeSeat = (ready?: PlayerAge) => {
+    const player = ready ?? (kidsOn && age ? settleAge(age) : undefined);
+    if (player && !ready && ageBand(player) === "kid") return setAskingParent(player);
+    setAskingParent(null);
+    if (joinGameId) mp.joinGame(joinGameId, nameInput.trim(), player);
+    else mp.createGame(childInput.trim(), relationship, nameInput.trim(), player);
+  };
   const [guardianDismissed, setGuardianDismissed] = useState(false);
   const autoResumeAttempted = useRef(false);
   /**
@@ -390,7 +408,7 @@ export function MultiplayerGame({ joinGameId, matrixDisplayName }: Props) {
   // Held until JOINED (which sets mp.gameId and moves us on) or until the
   // server refuses the code, at which point mp.error explains why on the
   // ordinary setup screen below.
-  if (!mp.gameId && redeemingHandoff && !mp.error) {
+  if (!mp.gameId && redeemingHandoff && !mp.error && !mp.kidNeed) {
     return (
       <div className="app fade-in">
         <div className="start-screen">
@@ -420,6 +438,28 @@ export function MultiplayerGame({ joinGameId, matrixDisplayName }: Props) {
     );
   }
 
+  // ---- Kid accounts: an age this seat never gave, or a parent's yes it needs ----
+  if (mp.kidNeed) {
+    return (
+      <div className="app fade-in">
+        <KidNeedScreen
+          need={mp.kidNeed}
+          partner
+          onAge={mp.retrySeat}
+          onReady={() => mp.retrySeat()}
+          onBack={() => window.location.assign(import.meta.env.BASE_URL)}
+        />
+      </div>
+    );
+  }
+  if (askingParent) {
+    return (
+      <div className="app fade-in">
+        <KidAccountStep partner onReady={() => takeSeat(askingParent)} onBack={() => setAskingParent(null)} />
+      </div>
+    );
+  }
+
   // ---- Setup: create or join ----
   if (!mp.gameId) {
     return (
@@ -432,7 +472,7 @@ export function MultiplayerGame({ joinGameId, matrixDisplayName }: Props) {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (nameInput.trim()) mp.joinGame(joinGameId, nameInput.trim());
+                if (nameInput.trim() && formReady) takeSeat();
               }}
             >
               <p className="dim">your name</p>
@@ -442,7 +482,8 @@ export function MultiplayerGame({ joinGameId, matrixDisplayName }: Props) {
                 onChange={(e) => setNameInput(e.target.value)}
                 autoFocus
               />
-              <button className="btn" type="submit" disabled={!nameInput.trim()}>
+              {kidsOn && <div className="two-player-age"><AgeFields value={ageInput} onChange={setAgeInput} askBirthday /></div>}
+              <button className="btn" type="submit" disabled={!nameInput.trim() || !formReady}>
                 join
               </button>
             </form>
@@ -450,8 +491,7 @@ export function MultiplayerGame({ joinGameId, matrixDisplayName }: Props) {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (childInput.trim() && nameInput.trim())
-                  mp.createGame(childInput.trim(), relationship, nameInput.trim());
+                if (childInput.trim() && nameInput.trim() && formReady) takeSeat();
               }}
             >
               <p className="dim">name your child</p>
@@ -467,6 +507,7 @@ export function MultiplayerGame({ joinGameId, matrixDisplayName }: Props) {
                 value={nameInput}
                 onChange={(e) => setNameInput(e.target.value)}
               />
+              {kidsOn && <div className="two-player-age"><AgeFields value={ageInput} onChange={setAgeInput} askBirthday /></div>}
               <p className="dim" style={{ marginTop: 24 }}>your child-rearing partner</p>
               <select
                 className="relationship-select"
@@ -480,7 +521,7 @@ export function MultiplayerGame({ joinGameId, matrixDisplayName }: Props) {
               <button
                 className="btn"
                 type="submit"
-                disabled={!childInput.trim() || !nameInput.trim()}
+                disabled={!childInput.trim() || !nameInput.trim() || !formReady}
               >
                 create game
               </button>

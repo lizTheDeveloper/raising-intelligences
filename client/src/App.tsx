@@ -18,6 +18,7 @@ import { Account, probeAccount } from "./components/Account";
 import { isAccountRoute } from "./shareCodes";
 import { HostInvite } from "./components/HostInvite";
 import { hostInviteRoute } from "./hostInvite";
+import { ParentPage } from "./components/ParentPage";
 
 const TAGLINES = [
   // funny
@@ -200,11 +201,13 @@ const THEMES: { id: Theme; label: string }[] = [
   { id: "theme-cyber",         label: "cyber" },
 ];
 
-export function App() {
+export function App({ parentLink }: { parentLink?: string | null }) {
   const isAdmin =
     window.location.pathname.endsWith("/admin") ||
     window.location.pathname.includes("/admin/");
   if (isAdmin) return <AdminApp />;
+  // The link in a parent's email (kid accounts). Its own page: no game, no analytics.
+  if (parentLink) return <div className="app fade-in"><ParentPage link={parentLink} /></div>;
 
   const params = new URLSearchParams(window.location.search);
   const joinGameId = params.get("game") ?? undefined;
