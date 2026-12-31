@@ -1,5 +1,5 @@
 # ── Stage 1: run tests ────────────────────────────────────────────────────────
-# vitest 5 supports Node ^22.12 only; the test stage runs on 22 (runtime image unchanged).
+# Every stage runs on Node 22: vitest 5 needs ^22.12, and Node 20 stopped getting security fixes in April 2026.
 FROM node:22-alpine AS test
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.base.json ./
@@ -10,7 +10,7 @@ COPY server/ ./server/
 RUN npm run test -w server && touch /app/test.ok
 
 # ── Stage 2: build client ─────────────────────────────────────────────────────
-FROM node:20-alpine AS build-client
+FROM node:22-alpine AS build-client
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY client/package.json ./client/
@@ -32,7 +32,7 @@ RUN --mount=type=secret,id=sentry_auth_token \
     SENTRY_AUTH_TOKEN="$(cat /run/secrets/sentry_auth_token 2>/dev/null)" npm run build -w client
 
 # ── Stage 3: build server ─────────────────────────────────────────────────────
-FROM node:20-alpine AS build-server
+FROM node:22-alpine AS build-server
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY client/package.json ./client/
@@ -42,7 +42,7 @@ COPY server/ ./server/
 RUN npm run build -w server
 
 # ── Stage 4: production image ─────────────────────────────────────────────────
-FROM node:20-alpine AS production
+FROM node:22-alpine AS production
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY client/package.json ./client/
