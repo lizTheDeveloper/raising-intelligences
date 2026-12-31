@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { track } from "../analytics";
 import { asCard, loadAck, neverBuilt, type MeetupCard } from "../meetupCard";
 import { MINOR_OTHER_WAYS } from "../strangerCopy";
+import { noteUnder18 } from "../bugReport";
 
 const API = import.meta.env.BASE_URL + "api";
 const PASS_KEY = "ri_stranger_pass";
@@ -51,6 +52,7 @@ interface Props {
 export function StrangerMode({ meetup, consentVersion, onBack, renderEligible, prepareOnly, onCardChanged }: Props) {
   const [pass, setPass] = useState<string | null>(() => loadPass());
   const [step, setStep] = useState<Step>("signin");
+  useEffect(() => { if (step === "minor") noteUnder18(); }, [step]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

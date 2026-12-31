@@ -216,6 +216,10 @@ The production instance at `multiversegames.ai` uses Traefik for TLS routing. Se
 
 ---
 
+## Bug reports
+
+"report a bug", under every screen, sends what the player types, the kind of bug, the screen (a fixed name) and the version to the studio's feedback service (`feedback.multiversegames.ai`, game `raising-intelligences`). None of the game's own text goes with it. There is no form in classroom or kids mode, or for a player whose birth year or ID check says they are, or may be, under 18 (`client/src/bugReport.ts`). `client/src/folkfork-bug-report.*` are copies from `multiverse_games/shared/game-kit`. Crashes go to GlitchTip as before (`docs/observability.md`).
+
 ## Campus cabinet
 
 Students on [campus.themultiverse.school](https://campus.themultiverse.school) can play RI in the Multiverse Games building's story corner. Campus opens `https://play.multiversegames.ai/raising-intelligences/?cabinet=campus` in an iframe.

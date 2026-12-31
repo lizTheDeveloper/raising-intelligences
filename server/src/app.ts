@@ -174,6 +174,9 @@ export function buildServer(options: BuildServerOptions): BuiltServer {
             "https://analytics.multiversestudios.xyz",
             "https://analytics.multiversegames.ai",
             "https://errors.multiversegames.ai",
+            // "report a bug" (client/src/bugReport.ts)
+            "https://feedback.multiversegames.ai",
+            "https://feedback.multiversestudios.xyz",
           ],
           fontSrc: ["'self'"],
           mediaSrc: ["'self'"],

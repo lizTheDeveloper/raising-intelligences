@@ -12,6 +12,7 @@ export type { SavedKid } from "../localStore";
 import { getSavedKids, saveKid } from "../localStore";
 import type { SavedKid } from "../localStore";
 import { restoredEndgame } from "../endgameRestore";
+import { noteBirthYear, setPhase as setBugPhase } from "../bugReport";
 
 interface GameEvent {
   eventNumber: number;
@@ -173,6 +174,7 @@ export function useGame() {
   const SCENE_AUTO_END_DELAY_MS = 2500;
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
+  useEffect(() => setBugPhase(phase), [phase]);
   const autoEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const endChatRef = useRef<(() => Promise<void>) | null>(null);
 
@@ -260,6 +262,7 @@ export function useGame() {
 
   const createGame = useCallback(
     async (name: string, relationshipType = "solo parent", birthYear?: number) => {
+      if (birthYear !== undefined) noteBirthYear(birthYear);
       const res = await fetch(`${API}/game`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },

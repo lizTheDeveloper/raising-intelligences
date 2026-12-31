@@ -1769,3 +1769,28 @@ button.stranger-report { align-self: flex-end; font-size: 0.85em; }
   .deck, .deck * { color: #000 !important; }
   .deck-questions li { break-inside: avoid; }
 }
+
+/* "report a bug", under every screen, and its form (bugReport.ts) */
+.bug-foot { height: 52px; text-align: center; }
+/* The screen makes room for it, so reaching it needs no scrolling. */
+#root:has(~ .bug-foot) .app { min-height: calc(100dvh - 52px); }
+.bug-foot button {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  background: none;
+  color: var(--kid);
+  font: 12px var(--font);
+  letter-spacing: 0.5px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.ff-bug {
+  --ff-bug-bg: var(--bg);
+  --ff-bug-text: var(--fg);
+  --ff-bug-line: var(--fg-dim);
+  --ff-bug-field: rgba(255, 255, 255, 0.05);
+  --ff-bug-accent: var(--kid);
+  --ff-bug-on-accent: var(--bg);
+  --ff-bug-font: var(--font);
+}
